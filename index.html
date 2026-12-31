@@ -3,60 +3,96 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>小三人文樂園（PSHE）</title>
-  <style>
-    :root { --bg:#fffbeb; --card:#fff; --text:#78350f; --muted:#6b7280; --primary:#d97706; --border:#fde68a; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang HK","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    .container { max-width:760px; margin:0 auto; padding:24px 16px 48px; }
-    header { text-align:center; margin-bottom:24px; }
-    header h1 { margin:0 0 6px; font-size:1.8rem; color:#b45309; }
-    header p { margin:0; color:var(--muted); font-size:0.95rem; }
-    .tabs { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-bottom:20px; }
-    .tab-btn { border:2px solid var(--border); background:var(--card); padding:8px 16px; border-radius:999px; cursor:pointer; font-size:0.92rem; font-weight:600; }
-    .tab-btn.active { background:var(--primary); color:#fff; border-color:var(--primary); }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:22px; box-shadow:0 4px 16px rgba(217,119,6,0.08); }
-    .meta { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.85rem; color:var(--muted); }
-    .badge { padding:3px 10px; border-radius:999px; font-weight:700; font-size:0.8rem; background:#fef3c7; color:#b45309; }
-    .prompt { font-size:1.15rem; font-weight:600; margin-bottom:16px; }
-    .options { display:grid; gap:10px; }
-    .opt-btn { text-align:left; padding:12px 16px; border:2px solid #e5e7eb; border-radius:12px; background:#fff; font-size:1rem; cursor:pointer; }
-    .opt-btn:hover:not(:disabled) { border-color:var(--primary); background:#fffbeb; }
-    .opt-btn.correct { border-color:#10b981; background:#ecfdf5; color:#065f46; font-weight:700; }
-    .opt-btn.wrong { border-color:#ef4444; background:#fef2f2; color:#991b1b; }
-    .feedback { margin-top:16px; padding:14px; border-radius:12px; background:#f9fafb; border-left:4px solid var(--primary); display:none; }
-    .feedback.show { display:block; }
-    .actions { margin-top:18px; display:flex; justify-content:space-between; align-items:center; }
-    .next-btn { background:var(--primary); color:#fff; border:none; padding:10px 20px; border-radius:10px; font-size:0.95rem; font-weight:600; cursor:pointer; }
-    .next-btn:disabled { opacity:0.4; cursor:not-allowed; }
-  </style>
+  <title>🌏 小三人文樂園 | 香港公民與社區互動探險</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌏</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>🏛️ 小三人文樂園</h1>
-      <p>緊貼香港教育局《個人、社會及人文教育學習領域課程指引》</p>
-    </header>
-    <div class="tabs">
-      <button class="tab-btn active" data-filter="all">全部題目</button>
-      <button class="tab-btn" data-filter="self">👨‍👩‍👧‍👦 個人與群體</button>
-      <button class="tab-btn" data-filter="hk">🇭🇰 香港社區與歷史</button>
-      <button class="tab-btn" data-filter="civic">♻️ 公民與環保</button>
-    </div>
-    <div class="card">
-      <div class="meta">
-        <span id="q-badge" class="badge">人文</span>
-        <span id="q-progress">第 1 / 9 題 ｜ 得分：0</span>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <h1>🌏 小三人文樂園</h1>
+        <p>香港教育局小三人文科・小小公民與社區互動探險島</p>
       </div>
-      <div class="prompt" id="q-prompt">載入中...</div>
-      <div class="options" id="q-options"></div>
-      <div class="feedback" id="q-feedback"></div>
-      <div class="actions">
-        <span id="q-topic" style="font-size:0.85rem;color:#6b7280;"></span>
-        <button class="next-btn" id="next-btn" disabled>下一題 →</button>
+      <div class="hud-group">
+        <div class="stat-pill">⭐ <span id="starCount">0</span></div>
+        <div class="stat-pill">🔥 連對 <span id="streakCount">0</span></div>
+        <div class="stat-pill">🏅 <span id="badgeCount">0</span>/5</div>
+        <button class="toggle-btn" id="sfxToggleBtn">🔊 音效：開</button>
       </div>
     </div>
-  </div>
+  </header>
+
+  <nav class="nav-bar" aria-label="主要功能">
+    <button class="nav-btn active" data-view="map">🗺️ 人文探險地圖</button>
+    <button class="nav-btn" data-view="explore">🏙️ 香港探索角</button>
+    <button class="nav-btn" data-view="badges">🏅 我的徽章牆</button>
+    <button class="nav-btn" data-view="wrong">
+      📕 錯題重溫 <span class="badge-count" id="wrongBadge">0</span>
+    </button>
+  </nav>
+
+  <main class="main-container">
+    <!-- 1. 闖關地圖 -->
+    <section id="view-map">
+      <div class="map-hero">
+        <h2>🌟 選擇人文探險島嶼，展開香港小公民之旅！</h2>
+        <p>每個關卡結合「情景 RPG／互動分類遊戲」＋「圖解人文挑戰」，每關答對 5 題以上即解鎖專屬徽章！</p>
+      </div>
+      <div class="stages-grid" id="stagesGrid"></div>
+    </section>
+
+    <!-- 2. 闖關作答區 -->
+    <section id="view-play" class="hidden">
+      <div class="arena-card" id="arenaCard"></div>
+    </section>
+
+    <!-- 3. 香港探索角 -->
+    <section id="view-explore" class="hidden">
+      <div class="explore-grid">
+        <div class="explore-card">
+          <h3>🗺️ 香港社區小地圖</h3>
+          <p class="explore-sub">
+            點擊地圖上任何一個社區設施，認識佢對香港市民嘅貢獻，仲可以撳「廣東話朗讀」聽介紹！
+          </p>
+          <div class="hk-map-grid" id="hkMapGrid"></div>
+          <div class="landmark-detail" id="landmarkDetail">
+            <div class="landmark-placeholder">👆 點擊上面任何一個香港社區地標，探索趣味小知識！</div>
+          </div>
+        </div>
+
+        <div class="explore-card">
+          <div class="habit-header">
+            <div>
+              <h3>🌟 每日好習慣打卡板</h3>
+              <p class="explore-sub" style="margin-bottom:0;">
+                做個負責任嘅香港小公民！完成以下好習慣就剔一剔，收集今日滿滿正能量！
+              </p>
+            </div>
+            <button class="btn-secondary" id="resetHabitsBtn">🔄 重設打卡</button>
+          </div>
+          <div class="habit-progress-row">
+            <span id="habitProgressText" class="habit-progress-text">今日已打卡：0 / 6</span>
+            <div class="progress-track" style="flex:1;margin:0;">
+              <div class="progress-fill" id="habitProgressFill" style="width:0%"></div>
+            </div>
+          </div>
+          <div class="habits-list" id="habitsList"></div>
+          <div id="habitBanner" class="habit-banner hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 徽章牆 -->
+    <section id="view-badges" class="hidden">
+      <div class="map-hero">
+        <h2>🏅 我的小公民成就徽章牆</h2>
+        <p>完成 5 個人文探險島嶼，收集晒全部 5 個主題徽章成為「香港模範小公民」！</p>
+      </div>
+      <div class="badges-grid" id="badgesGrid"></div>
+    </section>
+  </main>
+
   <script type="module" src="./app.js"></script>
 </body>
 </html>
