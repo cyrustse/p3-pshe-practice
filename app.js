@@ -5,6 +5,11 @@ import {
   speakCantonese
 } from './audio-engine.js';
 import { STAGES, CHALLENGES, HK_LANDMARKS, DAILY_HABITS } from './stages-data.js';
+import { DAILY_BANK } from './daily-bank.js';
+
+const ALL_QUESTIONS = [...CHALLENGES, ...DAILY_BANK];
+const DAILY_COUNT = 30;
+const DAILY_ID_SET = new Set(DAILY_BANK.map((q) => q.id));
 
 const STORAGE = {
   stars: 'p3_pshe_stars',
@@ -12,17 +17,22 @@ const STORAGE = {
   badges: 'p3_pshe_badges',
   stageScores: 'p3_pshe_stage_scores',
   wrongIds: 'p3_pshe_wrong_ids',
-  habits: 'p3_pshe_habits'
+  habits: 'p3_pshe_habits',
+  dailyDates: 'p3_pshe_daily_dates',
+  seenIds: 'p3_pshe_seen_ids'
 };
 
 const state = {
   view: 'map',
+  playMode: 'stage', // 'stage' | 'daily' | 'wrong'
   stars: Number(localStorage.getItem(STORAGE.stars) || 0),
   streak: Number(localStorage.getItem(STORAGE.streak) || 0),
   badges: JSON.parse(localStorage.getItem(STORAGE.badges) || '[]'),
   stageScores: JSON.parse(localStorage.getItem(STORAGE.stageScores) || '{}'),
   wrongIds: JSON.parse(localStorage.getItem(STORAGE.wrongIds) || '[]'),
   checkedHabits: JSON.parse(localStorage.getItem(STORAGE.habits) || '[]'),
+  dailyDates: JSON.parse(localStorage.getItem(STORAGE.dailyDates) || '[]'),
+  seenIds: JSON.parse(localStorage.getItem(STORAGE.seenIds) || '[]'),
   activeLandmarkId: null,
   activeStage: null,
   list: [],
@@ -46,6 +56,7 @@ const el = {
   viewPlay: document.getElementById('view-play'),
   viewExplore: document.getElementById('view-explore'),
   viewBadges: document.getElementById('view-badges'),
+  dailyBanner: document.getElementById('dailyBanner'),
   stagesGrid: document.getElementById('stagesGrid'),
   arenaCard: document.getElementById('arenaCard'),
   badgesGrid: document.getElementById('badgesGrid'),
@@ -58,6 +69,23 @@ const el = {
   resetHabitsBtn: document.getElementById('resetHabitsBtn')
 };
 
+function getTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function shuffle(items) {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 function saveState() {
   localStorage.setItem(STORAGE.stars, String(state.stars));
   localStorage.setItem(STORAGE.streak, String(state.streak));
@@ -65,6 +93,8 @@ function saveState() {
   localStorage.setItem(STORAGE.stageScores, JSON.stringify(state.stageScores));
   localStorage.setItem(STORAGE.wrongIds, JSON.stringify(state.wrongIds));
   localStorage.setItem(STORAGE.habits, JSON.stringify(state.checkedHabits));
+  localStorage.setItem(STORAGE.dailyDates, JSON.stringify(state.dailyDates));
+  localStorage.setItem(STORAGE.seenIds, JSON.stringify(state.seenIds));
   renderHUD();
 }
 
@@ -81,12 +111,14 @@ function switchView(view) {
     b.classList.toggle('active', b.dataset.view === view);
   });
 
+  const isPlayView = view === 'play' || view === 'daily' || view === 'wrong';
   el.viewMap.classList.toggle('hidden', view !== 'map');
-  el.viewPlay.classList.toggle('hidden', view !== 'play');
+  el.viewPlay.classList.toggle('hidden', !isPlayView);
   el.viewExplore.classList.toggle('hidden', view !== 'explore');
   el.viewBadges.classList.toggle('hidden', view !== 'badges');
 
   if (view === 'map') renderMap();
+  if (view === 'daily') startDailyChallenge();
   if (view === 'badges') renderBadges();
   if (view === 'explore') {
     renderHkMap();
@@ -95,7 +127,38 @@ function switchView(view) {
   if (view === 'wrong') startWrongReview();
 }
 
+function renderDailyBanner() {
+  if (!el.dailyBanner) return;
+  const todayKey = getTodayKey();
+  const checkedInToday = state.dailyDates.includes(todayKey);
+  const totalDays = state.dailyDates.length;
+  const seenCount = state.seenIds.filter((id) => DAILY_ID_SET.has(id)).length;
+
+  el.dailyBanner.innerHTML = `
+    <div class="daily-banner-info">
+      <div class="daily-banner-title">📅 每日 30 題人文挑戰（150 題專屬題庫）</div>
+      <div class="daily-banner-sub">
+        智能優先重溫錯題及未做新題，連續 5 日 30 題不重複，輕鬆鞏固小三人文科知識！
+      </div>
+      <div class="daily-status-row">
+        <span class="daily-pill ${checkedInToday ? 'done' : ''}">
+          ${checkedInToday ? '✅ 今日已打卡' : '📅 今日未打卡'}
+        </span>
+        <span class="daily-pill streak">🔥 累積打卡 ${totalDays} 天</span>
+        <span class="daily-pill progress">📚 題庫進度 ${seenCount} / ${DAILY_BANK.length} 題</span>
+      </div>
+    </div>
+    <button class="daily-cta-btn" id="startDailyBannerBtn">📅 開始今日 30 題挑戰</button>
+  `;
+
+  document.getElementById('startDailyBannerBtn').addEventListener('click', () => {
+    playSfx('pop');
+    switchView('daily');
+  });
+}
+
 function renderMap() {
+  renderDailyBanner();
   el.stagesGrid.innerHTML = STAGES.map((st) => {
     const best = state.stageScores[st.id] || 0;
     const total = CHALLENGES.filter((c) => c.stageId === st.id).length;
@@ -142,6 +205,7 @@ function renderBadges() {
 }
 
 function startStage(stageId) {
+  state.playMode = 'stage';
   state.activeStage = STAGES.find((s) => s.id === stageId);
   state.list = CHALLENGES.filter((c) => c.stageId === stageId);
   state.idx = 0;
@@ -154,9 +218,56 @@ function startStage(stageId) {
   renderChallenge();
 }
 
-function startWrongReview() {
+function startDailyChallenge() {
+  state.playMode = 'daily';
   state.activeStage = null;
-  state.list = CHALLENGES.filter((c) => state.wrongIds.includes(c.id));
+
+  const wrongSet = new Set(state.wrongIds);
+  const seenSet = new Set(state.seenIds);
+
+  const wrongDaily = shuffle(DAILY_BANK.filter((q) => wrongSet.has(q.id)));
+  const unseenDaily = shuffle(DAILY_BANK.filter((q) => !wrongSet.has(q.id) && !seenSet.has(q.id)));
+
+  const picked = [];
+  const pickedIds = new Set();
+
+  for (const q of [...wrongDaily, ...unseenDaily]) {
+    if (picked.length >= DAILY_COUNT) break;
+    picked.push(q);
+    pickedIds.add(q.id);
+  }
+
+  // 若未做題目不足以湊夠 30 題，重置已見紀錄展開新一輪 5 日循環
+  if (picked.length < DAILY_COUNT) {
+    state.seenIds = [];
+    saveState();
+    const rest = shuffle(DAILY_BANK.filter((q) => !pickedIds.has(q.id)));
+    for (const q of rest) {
+      if (picked.length >= DAILY_COUNT) break;
+      picked.push(q);
+      pickedIds.add(q.id);
+    }
+  }
+
+  state.list = picked.map((q) => ({
+    ...q,
+    options: shuffle(q.options)
+  }));
+  state.idx = 0;
+  state.sessionCorrect = 0;
+  el.viewMap.classList.add('hidden');
+  el.viewExplore.classList.add('hidden');
+  el.viewBadges.classList.add('hidden');
+  el.viewPlay.classList.remove('hidden');
+  renderChallenge();
+}
+
+function startWrongReview() {
+  state.playMode = 'wrong';
+  state.activeStage = null;
+  state.list = ALL_QUESTIONS.filter((c) => state.wrongIds.includes(c.id)).map((c) =>
+    c.type === 'choice' ? { ...c, options: shuffle(c.options) } : c
+  );
   state.idx = 0;
   state.sessionCorrect = 0;
   el.viewMap.classList.add('hidden');
@@ -169,11 +280,15 @@ function startWrongReview() {
       <div style="text-align:center;padding:30px 10px;">
         <div style="font-size:3.2rem">🎉</div>
         <h2 style="margin:10px 0">錯題本暫時清空！</h2>
-        <p style="color:#64748b;margin-bottom:18px;">表現非常好，快去其他人文探險島嶼繼續冒險啦！</p>
-        <button class="btn-primary" id="emptyBackBtn">返回探險地圖</button>
+        <p style="color:#64748b;margin-bottom:18px;">表現非常好，快去其他人文探險島嶼或「每日 30 題」繼續冒險啦！</p>
+        <div class="action-row">
+          <button class="btn-primary" id="emptyBackBtn">🗺️ 返回探險地圖</button>
+          <button class="btn-secondary" id="emptyDailyBtn">📅 開始每日 30 題</button>
+        </div>
       </div>
     `;
     document.getElementById('emptyBackBtn').addEventListener('click', () => switchView('map'));
+    document.getElementById('emptyDailyBtn').addEventListener('click', () => switchView('daily'));
     return;
   }
   renderChallenge();
@@ -197,7 +312,12 @@ function renderChallenge() {
   resetPerChallengeState();
   const total = state.list.length;
   const pct = Math.round((state.idx / total) * 100);
-  const stageLabel = state.activeStage ? `${state.activeStage.icon} ${state.activeStage.title}` : '📕 錯題重溫';
+  const stageLabel =
+    state.playMode === 'daily'
+      ? '📅 每日 30 題挑戰'
+      : state.activeStage
+        ? `${state.activeStage.icon} ${state.activeStage.title}`
+        : '📕 錯題重溫';
 
   let interactiveHtml = '';
   let submitLabel = '檢查答案 ✨';
@@ -210,7 +330,7 @@ function renderChallenge() {
         ${c.options
           .map(
             (opt, i) => `
-          <button class="opt-btn" data-val="${opt}">
+          <button class="opt-btn" data-idx="${i}">
             <span class="opt-letter">${letters[i]}</span>
             <span>${opt}</span>
           </button>
@@ -275,11 +395,22 @@ function renderChallenge() {
     `;
   }
 
+  const isDaily = state.playMode === 'daily';
+  const unitLabel = state.playMode === 'stage' ? '關' : '題';
+  const nextLabel =
+    state.idx + 1 < total
+      ? `下一${unitLabel} →`
+      : isDaily
+        ? '完成今日打卡 🏆'
+        : state.playMode === 'stage'
+          ? '查看過關獎勵 🏆'
+          : '查看重溫成績 🏆';
+
   el.arenaCard.innerHTML = `
     <div class="arena-top">
       <button class="back-btn" id="backMapBtn">← 返回地圖</button>
       <span style="font-weight:900;color:#b43e1f">${stageLabel} ・ ${c.topic}</span>
-      <span style="font-weight:800;color:#64748b">第 ${state.idx + 1} / ${total} 關</span>
+      <span style="font-weight:800;color:#64748b">第 ${state.idx + 1} / ${total} ${unitLabel}</span>
     </div>
     <div class="progress-track">
       <div class="progress-fill" style="width:${pct}%"></div>
@@ -294,9 +425,7 @@ function renderChallenge() {
 
     <div class="action-row">
       <button class="btn-primary" id="submitBtn">${submitLabel}</button>
-      <button class="btn-primary hidden" id="nextBtn">
-        ${state.idx + 1 < total ? '下一關 →' : '查看過關獎勵 🏆'}
-      </button>
+      <button class="btn-primary hidden" id="nextBtn">${nextLabel}</button>
     </div>
 
     <div id="feedbackBox" class="feedback-box hidden"></div>
@@ -321,7 +450,7 @@ function bindChallengeEvents(c) {
     document.querySelectorAll('.opt-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (state.answered) return;
-        state.selectedChoice = btn.dataset.val;
+        state.selectedChoice = c.options[Number(btn.dataset.idx)];
         document.querySelectorAll('.opt-btn').forEach((b) => b.classList.remove('selected'));
         btn.classList.add('selected');
         playSfx('pop');
@@ -386,8 +515,9 @@ function handleSubmit(c) {
     isCorrect = state.selectedChoice === c.answer;
     document.querySelectorAll('.opt-btn').forEach((btn) => {
       btn.disabled = true;
-      if (btn.dataset.val === c.answer) btn.classList.add('correct');
-      else if (btn.dataset.val === state.selectedChoice && !isCorrect) btn.classList.add('wrong');
+      const optVal = c.options[Number(btn.dataset.idx)];
+      if (optVal === c.answer) btn.classList.add('correct');
+      else if (optVal === state.selectedChoice && !isCorrect) btn.classList.add('wrong');
     });
   } else if (c.type === 'rpg_scenario') {
     if (!state.selectedRpgAction) return alert('請先揀一個你要採取嘅行動呀！');
@@ -414,11 +544,15 @@ function handleSubmit(c) {
   }
 
   state.answered = true;
+  if (DAILY_ID_SET.has(c.id) && !state.seenIds.includes(c.id)) {
+    state.seenIds.push(c.id);
+  }
+
   if (isCorrect) {
     state.sessionCorrect += 1;
     state.stars += 1;
     state.streak += 1;
-    if (!state.activeStage) {
+    if (state.playMode !== 'stage') {
       state.wrongIds = state.wrongIds.filter((id) => id !== c.id);
     }
     playSfx('correct');
@@ -447,8 +581,47 @@ function handleSubmit(c) {
 function renderStageComplete() {
   const total = state.list.length;
   const ok = state.sessionCorrect;
-  let newBadgeMsg = '';
+  const pct = total > 0 ? Math.round((ok / total) * 100) : 0;
 
+  if (state.playMode === 'daily') {
+    const todayKey = getTodayKey();
+    const isFirstToday = !state.dailyDates.includes(todayKey);
+    if (isFirstToday) {
+      state.dailyDates.push(todayKey);
+      saveState();
+    }
+    const seenCount = state.seenIds.filter((id) => DAILY_ID_SET.has(id)).length;
+    playSfx('win');
+
+    el.arenaCard.innerHTML = `
+      <div style="text-align:center;padding:24px 10px;">
+        <div style="font-size:3.6rem">${pct >= 80 ? '🏆' : '🎉'}</div>
+        <h2 style="font-size:1.65rem;margin:8px 0;">📅 每日 30 題挑戰完成！</h2>
+        <div style="font-size:2.6rem;font-weight:900;color:#d9532f;margin:8px 0;">${ok} / ${total} <span style="font-size:1.2rem;color:#0f766e;">(${pct}%)</span></div>
+        <div class="daily-checkin-card">
+          <div style="font-size:1.12rem;">✅ ${isFirstToday ? '今日打卡成功！太叻喇！' : '今日已完成打卡，額外加操好勤力！'}</div>
+          <div>🔥 累積打卡：${state.dailyDates.length} 天</div>
+          <div>📚 每日題庫進度：已練習 ${seenCount} / ${DAILY_BANK.length} 題</div>
+        </div>
+        <p style="color:#64748b;margin:14px 0 20px;">
+          ${pct >= 80 ? '你嘅小三人文科常識好紮實，繼續保持每日打卡好習慣！' : '做得好！可以去「📕 錯題重溫」重溫答錯嘅題目，下次一定更高分！'}
+        </p>
+        <div class="action-row">
+          <button class="btn-primary" id="doneMapBtn">🗺️ 返回探險地圖</button>
+          <button class="btn-secondary" id="replayDailyBtn">🔄 再挑戰 30 題</button>
+          ${state.wrongIds.length > 0 ? '<button class="btn-secondary" id="goWrongBtn">📕 重溫錯題</button>' : ''}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('doneMapBtn').addEventListener('click', () => switchView('map'));
+    document.getElementById('replayDailyBtn').addEventListener('click', () => startDailyChallenge());
+    const goWrongBtn = document.getElementById('goWrongBtn');
+    if (goWrongBtn) goWrongBtn.addEventListener('click', () => switchView('wrong'));
+    return;
+  }
+
+  let newBadgeMsg = '';
   if (state.activeStage) {
     const prev = state.stageScores[state.activeStage.id] || 0;
     if (ok > prev) state.stageScores[state.activeStage.id] = ok;
